@@ -19,7 +19,7 @@ use crate::theme::{self, Icon, Palette};
 use crate::write::{SheetFormat, TextFormat};
 
 const WIDTH: f32 = 1060.0;
-const HEIGHT: f32 = 690.0;
+const HEIGHT: f32 = 660.0;
 /// How many scenes screenshot mode captures (see `show_scene`).
 const SHOT_SCENES: usize = 4;
 const ROW_HEIGHT: f32 = 52.0;

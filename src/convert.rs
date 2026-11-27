@@ -413,6 +413,29 @@ mod tests {
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 
+    #[test]
+    fn converting_twice_keeps_both_results_and_the_original() {
+        let tmp = std::env::temp_dir().join(format!("ldc-convert-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let original = tmp.join("Report.wp");
+        std::fs::copy(samples().join("testWordPerfect_5_1.wp"), &original).unwrap();
+        let before = std::fs::read(&original).unwrap();
+        let source = Source { path: original.clone(), sub_dir: PathBuf::new() };
+        let first = convert(&source, &Destination::BesideOriginals, TextFormat::Docx, SheetFormat::Xlsx, None).unwrap();
+        let second = convert(&source, &Destination::BesideOriginals, TextFormat::Docx, SheetFormat::Xlsx, None).unwrap();
+        assert_eq!(first, vec![tmp.join("Report.docx")]);
+        assert_eq!(second, vec![tmp.join("Report (2).docx")]);
+        assert_eq!(std::fs::read(&original).unwrap(), before);
+        // A file that is not a supported format says what it is instead.
+        let other = tmp.join("notes.wpd");
+        std::fs::write(&other, b"Just a text file with a misleading name.").unwrap();
+        let source = Source { path: other, sub_dir: PathBuf::new() };
+        let err = convert(&source, &Destination::BesideOriginals, TextFormat::Docx, SheetFormat::Xlsx, None).unwrap_err();
+        assert!(err.message().contains("plain text"), "{err:?}");
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
     /// Every sample converts to every format, and DOCX and XLSX parts are
     /// well-formed XML. Writes the results to target/converted to look at.
     #[test]

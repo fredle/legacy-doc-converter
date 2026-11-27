@@ -115,7 +115,9 @@ fn table(ui: &mut egui::Ui, t: &crate::model::Table, p: Palette, dark: bool, bas
     let width = ui.available_width();
     let total: f32 = t.columns.iter().take(n).sum();
     let cols: Vec<f32> = if t.columns.len() >= n && total > 0.0 {
-        t.columns.iter().take(n).map(|w| w / total * width).collect()
+        // The source's widths at about screen size, narrowed to fit.
+        let per_inch = (width / total).min(84.0);
+        t.columns.iter().take(n).map(|w| w * per_inch).collect()
     } else {
         vec![width / n as f32; n]
     };

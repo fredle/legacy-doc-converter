@@ -1,0 +1,7 @@
+{ "accent": "#0F766E",
+  "scenes": [
+    { "name": "1-ready", "title": "Read old WordPerfect letters again", "body": "Pick a file and see the document before you save anything." },
+    { "name": "2-converting", "title": "Convert a whole box of floppies", "body": "Drop folders of WordPerfect, Works, Lotus 1-2-3 and Quattro Pro files and convert them in one go." },
+    { "name": "3-finished", "title": "See what worked and what didn't", "body": "Every file gets a result, with a plain reason when one cannot be read." },
+    { "name": "4-spreadsheets", "title": "Spreadsheets with every sheet", "body": "Lotus 1-2-3 and Quattro Pro workbooks become XLSX with their sheets, numbers and dates." }
+  ] }

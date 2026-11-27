@@ -226,3 +226,24 @@ pub fn regatta() -> Workbook {
         ],
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// Writes the made-up documents in every format to target/scenes, to
+    /// look at the writers' tables, lists and notes.
+    #[test]
+    #[ignore]
+    fn write_scene_documents() {
+        use crate::write::{SheetFormat, TextFormat, write};
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("scenes");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, doc) in [("letter", super::letter()), ("newsletter", super::newsletter())] {
+            let doc = crate::model::Document::Text(doc);
+            for f in TextFormat::ALL {
+                for out in write(&doc, f, SheetFormat::Xlsx).unwrap() {
+                    std::fs::write(dir.join(format!("{name}.{}", out.extension)), out.bytes).unwrap();
+                }
+            }
+        }
+    }
+}
