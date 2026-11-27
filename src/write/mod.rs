@@ -34,16 +34,6 @@ pub enum SheetFormat {
 impl TextFormat {
     pub const ALL: [TextFormat; 5] = [TextFormat::Docx, TextFormat::Pdf, TextFormat::Rtf, TextFormat::Html, TextFormat::Txt];
 
-    pub fn extension(self) -> &'static str {
-        match self {
-            TextFormat::Docx => "docx",
-            TextFormat::Pdf => "pdf",
-            TextFormat::Rtf => "rtf",
-            TextFormat::Html => "html",
-            TextFormat::Txt => "txt",
-        }
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             TextFormat::Docx => "DOCX",
@@ -57,13 +47,6 @@ impl TextFormat {
 
 impl SheetFormat {
     pub const ALL: [SheetFormat; 2] = [SheetFormat::Xlsx, SheetFormat::Csv];
-
-    pub fn extension(self) -> &'static str {
-        match self {
-            SheetFormat::Xlsx => "xlsx",
-            SheetFormat::Csv => "csv",
-        }
-    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -134,9 +117,31 @@ fn para_text(p: &Para) -> String {
     text
 }
 
-/// Is there anything to show in these runs?
-fn has_text(runs: &[Run]) -> bool {
-    runs.iter().any(|r| !matches!(r, Run::Text(t, _) if t.trim().is_empty()))
+/// Paragraphs of some blocks, with tables read row by row (cells joined
+/// by tabs), for places that show text without table layout.
+pub fn flatten_paras(blocks: &[crate::model::Block]) -> Vec<Para> {
+    use crate::model::Block;
+    let mut out = Vec::new();
+    for b in blocks {
+        match b {
+            Block::Para(p) => out.push(p.clone()),
+            Block::Table(t) => {
+                for row in &t.rows {
+                    let mut runs = Vec::new();
+                    for cell in row.iter().filter(|c| !c.covered) {
+                        if !runs.is_empty() {
+                            runs.push(Run::Tab);
+                        }
+                        for p in flatten_paras(&cell.blocks) {
+                            runs.extend(p.runs);
+                        }
+                    }
+                    out.push(Para { runs, line_spacing: 1.0, ..Default::default() });
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

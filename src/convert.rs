@@ -108,11 +108,21 @@ fn from_read_error(e: ReadError, data: &[u8]) -> Problem {
     }
 }
 
-/// Reads a file in this process. Used by tests and as a fallback.
+/// Reads a file in this process (tests).
+#[cfg(test)]
 pub fn load_in_process(data: &[u8], password: Option<&str>) -> Result<Document, Problem> {
     let detected = identify(data)?;
+    if detected.reader == engine::Reader::WorksXlr {
+        return read_xlr(data);
+    }
     let events = engine::parse(data, password).map_err(|e| from_read_error(e, data))?;
     Ok(crate::events::build(&events, detected.kind != Kind::Text))
+}
+
+/// A Works 7-9 spreadsheet, read by `biff.rs` (plain Rust, so no child).
+fn read_xlr(data: &[u8]) -> Result<Document, Problem> {
+    let stream = engine::ole_stream(data, "Workbook").ok_or(Problem::Damaged)?;
+    crate::biff::read(&stream).map(Document::Sheets).ok_or(Problem::Damaged)
 }
 
 // ------------------------------------------------------- the child process
@@ -210,6 +220,9 @@ pub fn load(path: &Path, password: Option<&str>) -> Result<(Detected, Document),
     let detected = identify(&data)?;
     if detected.needs_password && password.is_none() {
         return Err(Problem::PasswordProtected);
+    }
+    if detected.reader == engine::Reader::WorksXlr {
+        return Ok((detected, read_xlr(&data)?));
     }
     let events = match parse_in_child(path, password) {
         Ok(result) => result.map_err(|e| from_read_error(e, &data))?,
@@ -413,7 +426,7 @@ mod tests {
         for path in entries {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let data = std::fs::read(&path).unwrap();
-            let expect_fail = name.starts_with("CVE") || name.ends_with(".xlr");
+            let expect_fail = name.starts_with("CVE");
             let doc = match load_in_process(&data, None) {
                 Ok(doc) => doc,
                 Err(e) => {

@@ -55,7 +55,7 @@ fn font_file(family: Family, bold: bool, italic: bool) -> &'static str {
 
 /// For characters the main fonts lack (Greek and Cyrillic are in them;
 /// East Asian scripts are not).
-const FALLBACKS: [&str; 4] = ["segoeui.ttf", "msyh.ttc", "YuGothR.ttc", "malgun.ttf"];
+const FALLBACKS: [&str; 6] = ["segoeui.ttf", "seguisym.ttf", "seguiemj.ttf", "msyh.ttc", "YuGothR.ttc", "malgun.ttf"];
 
 struct UsedFont {
     font: Font,
@@ -144,7 +144,7 @@ enum Item {
     /// An unbreakable run of glyphs (a word, possibly in several styles).
     Word(Vec<Frag>, f32),
     Space(Frag),
-    Tab(f32),
+    Tab,
     Break,
 }
 
@@ -262,7 +262,7 @@ impl<'a> Layout<'a> {
                 }
                 Run::Tab => {
                     flush(&mut word, &mut items);
-                    items.push(Item::Tab(last_style.size.unwrap_or(DEFAULT_SIZE)));
+                    items.push(Item::Tab);
                 }
                 Run::LineBreak => {
                     flush(&mut word, &mut items);
@@ -338,7 +338,7 @@ impl<'a> Layout<'a> {
                 });
             let slack = (width - used).max(0.0);
             let spaces = cur.iter().filter(|(_, i)| matches!(i, Item::Space(_))).count();
-            let after_tab = cur.iter().rposition(|(_, i)| matches!(i, Item::Tab(_))).map_or(0, |p| p + 1);
+            let after_tab = cur.iter().rposition(|(_, i)| matches!(i, Item::Tab)).map_or(0, |p| p + 1);
             let (shift, per_space) = match align {
                 Align::Center => (slack / 2.0, 0.0),
                 Align::Right => (slack, 0.0),
@@ -389,7 +389,7 @@ impl<'a> Layout<'a> {
                     line_start = indent;
                     ended_by_break = true;
                 }
-                Item::Tab(_) => {
+                Item::Tab => {
                     let next = ((x / TAB).floor() + 1.0) * TAB;
                     if next > width && !cur.is_empty() {
                         finish(&mut cur, &mut lines, line_start, &self.fonts, true, false);
@@ -397,7 +397,7 @@ impl<'a> Layout<'a> {
                         line_start = indent;
                         continue;
                     }
-                    cur.push((x, Item::Tab(0.0)));
+                    cur.push((x, Item::Tab));
                     x = next.min(width);
                     ended_by_break = false;
                 }
@@ -644,30 +644,7 @@ impl<'a> Layout<'a> {
     }
 }
 
-/// Paragraphs of some blocks, with tables read row by row.
-fn flatten(blocks: &[Block]) -> Vec<Para> {
-    let mut out = Vec::new();
-    for b in blocks {
-        match b {
-            Block::Para(p) => out.push(p.clone()),
-            Block::Table(t) => {
-                for row in &t.rows {
-                    let mut runs = Vec::new();
-                    for cell in row.iter().filter(|c| !c.covered) {
-                        if !runs.is_empty() {
-                            runs.push(Run::Tab);
-                        }
-                        for p in flatten(&cell.blocks) {
-                            runs.extend(p.runs);
-                        }
-                    }
-                    out.push(Para { runs, line_spacing: 1.0, ..Default::default() });
-                }
-            }
-        }
-    }
-    out
-}
+use super::flatten_paras as flatten;
 
 fn compress(data: &[u8]) -> Vec<u8> {
     let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());

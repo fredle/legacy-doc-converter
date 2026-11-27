@@ -14,8 +14,8 @@ Add-Type -AssemblyName System.Drawing
 
 # The tile's gradient, top-left to bottom-right: the app's accent, lighter to
 # deeper. Keep them close in hue; the mark on top is white.
-$TileTop    = [System.Drawing.Color]::FromArgb(255, 74, 134, 255)
-$TileBottom = [System.Drawing.Color]::FromArgb(255, 29, 79, 196)
+$TileTop    = [System.Drawing.Color]::FromArgb(255, 24, 162, 146)
+$TileBottom = [System.Drawing.Color]::FromArgb(255, 11, 95, 88)
 
 function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
     $p = [System.Drawing.Drawing2D.GraphicsPath]::new()
@@ -33,13 +33,18 @@ function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$
 # no thin lines, no more than three elements.
 #   $g      the Graphics to draw on (anti-aliased)
 #   $left, $top, $size   the square the mark must stay inside
-# Replace the placeholder below (a plain ring) with the app's own mark.
+# The mark: a 3.5-inch diskette, the thing these old files lived on. One
+# white body with two openings cut out of it (the shutter window and the
+# label), so the tile shows through.
 function Draw-Mark($g, [single]$left, [single]$top, [single]$size) {
-    $white = [System.Drawing.Color]::White
-    $pen = [System.Drawing.Pen]::new($white, [single]($size * 0.14))
-    $inset = $size * 0.12
-    $g.DrawEllipse($pen, $left + $inset, $top + $inset, $size - 2 * $inset, $size - 2 * $inset)
-    $pen.Dispose()
+    $white = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::White)
+    $path = New-RoundRect $left $top $size $size ($size * 0.12)
+    $shutter = New-RoundRect ($left + $size * 0.56) ($top + $size * 0.08) ($size * 0.16) ($size * 0.26) ($size * 0.03)
+    $label = New-RoundRect ($left + $size * 0.17) ($top + $size * 0.50) ($size * 0.66) ($size * 0.40) ($size * 0.05)
+    $path.AddPath($shutter, $false)
+    $path.AddPath($label, $false)
+    $g.FillPath($white, $path)
+    $white.Dispose()
 }
 
 # ------------------------------------------------------- Factory plumbing

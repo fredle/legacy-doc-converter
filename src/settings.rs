@@ -13,6 +13,19 @@ pub struct Settings {
     /// a day.
     #[serde(default)]
     pub last_update_check: u64,
+    /// What documents and spreadsheets become.
+    #[serde(default)]
+    pub text_format: crate::write::TextFormat,
+    #[serde(default)]
+    pub sheet_format: crate::write::SheetFormat,
+    /// Save into `out_dir` instead of beside each original.
+    #[serde(default)]
+    pub use_out_dir: bool,
+    #[serde(default)]
+    pub out_dir: Option<std::path::PathBuf>,
+    /// The unlock key, when one has been entered.
+    #[serde(default)]
+    pub license_key: String,
 }
 
 fn default_true() -> bool {
@@ -24,6 +37,11 @@ impl Default for Settings {
         Self {
             auto_update: true,
             last_update_check: 0,
+            text_format: Default::default(),
+            sheet_format: Default::default(),
+            use_out_dir: false,
+            out_dir: None,
+            license_key: String::new(),
         }
     }
 }

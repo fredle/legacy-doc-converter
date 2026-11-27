@@ -89,14 +89,14 @@ const fn hex(rgb: u32) -> Color32 {
 const LIGHT: Palette = Palette {
     bg: hex(0xF5F6F8),
     surface: hex(0xFFFFFF),
-    hover: hex(0xF3F6FB),
+    hover: hex(0xF1F6F5),
     border: hex(0xE2E5EB),
     text: hex(0x1A1C22),
     muted: hex(0x5F6471),
-    accent: hex(0x2563EB),
-    accent_text: hex(0x1D4FC4),
+    accent: hex(0x0F766E),
+    accent_text: hex(0x0B5F58),
     on_accent: hex(0xFFFFFF),
-    accent_soft: hex(0xE8EFFD),
+    accent_soft: hex(0xE1F2EF),
     control: hex(0xFFFFFF),
     control_hover: hex(0xEFF1F5),
     track: hex(0xE9EBF0),
@@ -115,10 +115,10 @@ const DARK: Palette = Palette {
     border: hex(0x2C2F3A),
     text: hex(0xEAECF1),
     muted: hex(0x989DAB),
-    accent: hex(0x6E9BFF),
-    accent_text: hex(0x9DBBFF),
-    on_accent: hex(0x10131A),
-    accent_soft: hex(0x1F2B47),
+    accent: hex(0x2CC2B0),
+    accent_text: hex(0x6FDCCD),
+    on_accent: hex(0x08201D),
+    accent_soft: hex(0x16332F),
     control: hex(0x23262F),
     control_hover: hex(0x2C303B),
     track: hex(0x2E313C),
@@ -327,6 +327,13 @@ pub enum Icon {
     Plus,
     Folder,
     Retry,
+    /// A page with a folded corner and lines of text.
+    Document,
+    /// A small grid.
+    Sheet,
+    Lock,
+    Warning,
+    Check,
 }
 
 pub fn paint_icon(painter: &egui::Painter, centre: Pos2, icon: Icon, color: Color32) {
@@ -375,7 +382,114 @@ pub fn paint_icon(painter: &egui::Painter, centre: Pos2, icon: Icon, color: Colo
             painter.line_segment([end, end + vec2(-0.5, -4.0)], stroke);
             painter.line_segment([end, end + vec2(-4.0, 0.5)], stroke);
         }
+        Icon::Document => {
+            let (l, t, r, b) = (c.x - 5.0, c.y - 7.0, c.x + 5.0, c.y + 7.0);
+            let fold = 3.5;
+            let outline = vec![pos2(l, t), pos2(r - fold, t), pos2(r, t + fold), pos2(r, b), pos2(l, b), pos2(l, t)];
+            painter.add(Shape::line(outline, stroke));
+            painter.add(Shape::line(vec![pos2(r - fold, t), pos2(r - fold, t + fold), pos2(r, t + fold)], stroke));
+            let thin = Stroke::new(1.2, color);
+            for dy in [0.0, 3.0] {
+                painter.line_segment([pos2(l + 2.5, c.y + dy), pos2(r - 2.5, c.y + dy)], thin);
+            }
+        }
+        Icon::Sheet => {
+            let body = Rect::from_center_size(c, vec2(14.0, 12.0));
+            painter.rect_stroke(body, 1.5, stroke, StrokeKind::Middle);
+            let thin = Stroke::new(1.2, color);
+            painter.line_segment([pos2(body.left(), c.y - 2.0), pos2(body.right(), c.y - 2.0)], thin);
+            painter.line_segment([pos2(body.left(), c.y + 2.0), pos2(body.right(), c.y + 2.0)], thin);
+            painter.line_segment([pos2(c.x - 2.0, body.top()), pos2(c.x - 2.0, body.bottom())], thin);
+        }
+        Icon::Lock => {
+            let body = Rect::from_center_size(c + vec2(0.0, 2.5), vec2(11.0, 8.0));
+            painter.rect_filled(body, 2, color);
+            let points: Vec<Pos2> = (0..=12)
+                .map(|i| {
+                    let a = std::f32::consts::PI * (1.0 + i as f32 / 12.0);
+                    c + vec2(a.cos() * 3.5, -1.5 + a.sin() * 3.5)
+                })
+                .collect();
+            painter.add(Shape::line(points, stroke));
+        }
+        Icon::Warning => {
+            painter.circle_stroke(c, 6.5, stroke);
+            painter.line_segment([c + vec2(0.0, -3.5), c + vec2(0.0, 1.0)], stroke);
+            painter.circle_filled(c + vec2(0.0, 3.5), 1.0, color);
+        }
+        Icon::Check => {
+            let points = vec![c + vec2(-4.5, 0.5), c + vec2(-1.5, 3.5), c + vec2(4.5, -3.5)];
+            painter.add(Shape::line(points, Stroke::new(1.8, color)));
+        }
     }
+}
+
+/// The empty-list motif: a 3.5" diskette, drawn in the accent's soft tint.
+pub fn paint_diskette(painter: &egui::Painter, centre: Pos2, size: f32, p: Palette) {
+    let body = Rect::from_center_size(centre, vec2(size, size));
+    let r = (size * 0.08) as u8;
+    painter.rect_filled(body, r, p.accent_soft);
+    painter.rect_stroke(body, r, Stroke::new(1.5, p.accent), StrokeKind::Inside);
+    // Metal shutter at the top, with its window.
+    let shutter = Rect::from_min_max(
+        pos2(body.left() + size * 0.24, body.top()),
+        pos2(body.right() - size * 0.2, body.top() + size * 0.34),
+    );
+    painter.rect_filled(shutter, 2, p.accent);
+    let window = Rect::from_min_max(
+        pos2(shutter.right() - size * 0.17, shutter.top() + size * 0.06),
+        pos2(shutter.right() - size * 0.07, shutter.bottom() - size * 0.06),
+    );
+    painter.rect_filled(window, 1, p.accent_soft);
+    // The label, with two ruled lines.
+    let label = Rect::from_min_max(
+        pos2(body.left() + size * 0.14, body.top() + size * 0.48),
+        pos2(body.right() - size * 0.14, body.bottom()),
+    );
+    painter.rect_filled(label, 2, p.surface);
+    painter.rect_stroke(label, 2, Stroke::new(1.0, p.accent), StrokeKind::Inside);
+    for k in [0.35, 0.62] {
+        let y = label.top() + label.height() * k;
+        painter.line_segment(
+            [pos2(label.left() + size * 0.08, y), pos2(label.right() - size * 0.08, y)],
+            Stroke::new(1.2, p.accent.gamma_multiply(0.55)),
+        );
+    }
+}
+
+/// A text-only button for minor actions (Clear, Change, Open folder).
+pub fn link(ui: &mut egui::Ui, text: &str, p: Palette) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), body(), p.accent_text);
+    let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(0.0, 4.0), Sense::click());
+    let color = if !ui.is_enabled() {
+        p.muted
+    } else if response.hovered() {
+        p.text
+    } else {
+        p.accent_text
+    };
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), body(), color);
+    ui.painter().galley(rect.left_top() + vec2(0.0, 2.0), galley, color);
+    if response.hovered() {
+        let y = rect.bottom() - 1.0;
+        ui.painter().line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], Stroke::new(1.0, color));
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A secondary button with an icon in front of its label.
+pub fn icon_label_button(ui: &mut egui::Ui, icon: Icon, text: &str, p: Palette) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), body(), p.text);
+    let size = vec2(galley.size().x + 44.0, CONTROL_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    let fill = if response.hovered() && enabled { p.control_hover } else { p.control };
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, fill);
+    ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    let color = if enabled { p.text } else { p.muted };
+    paint_icon(ui.painter(), pos2(rect.left() + 18.0, rect.center().y), icon, color);
+    ui.painter().galley(pos2(rect.left() + 32.0, rect.center().y - galley.size().y / 2.0), galley, color);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A round, borderless icon button with a soft hover disc.

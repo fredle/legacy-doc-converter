@@ -211,19 +211,6 @@ impl Sheet {
         let cols = self.cells.iter().map(|c| c.col + 1).max().unwrap_or(0);
         (rows, cols)
     }
-
-    /// The cells as a dense grid of display strings, for CSV and preview.
-    pub fn grid(&self, max_rows: u32) -> Vec<Vec<String>> {
-        let (rows, cols) = self.extent();
-        let rows = rows.min(max_rows);
-        let mut grid = vec![vec![String::new(); cols as usize]; rows as usize];
-        for cell in &self.cells {
-            if cell.row < rows {
-                grid[cell.row as usize][cell.col as usize] = cell.display();
-            }
-        }
-        grid
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

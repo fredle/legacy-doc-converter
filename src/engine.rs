@@ -15,6 +15,13 @@ unsafe extern "C" {
         creator: *mut c_int,
         encrypted: *mut c_int,
     ) -> c_int;
+    fn ldc_ole_stream(
+        data: *const u8,
+        len: usize,
+        name: *const c_char,
+        sink: extern "C" fn(*mut c_void, *const c_char, usize),
+        ctx: *mut c_void,
+    ) -> c_int;
     fn ldc_parse(
         data: *const u8,
         len: usize,
@@ -37,6 +44,9 @@ pub struct Detected {
 pub enum Reader {
     WordPerfect,
     Works,
+    /// Works 7-9 spreadsheets (.xlr), which are Excel 97 workbooks inside;
+    /// read by `biff.rs`.
+    WorksXlr,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,7 +131,12 @@ pub fn detect(data: &[u8]) -> Option<Detected> {
         ldc_detect(data.as_ptr(), data.len(), &mut family, &mut kind, &mut creator, &mut encrypted)
     };
     if status != 0 {
-        return None;
+        return is_works_xlr(data).then_some(Detected {
+            reader: Reader::WorksXlr,
+            kind: Kind::Spreadsheet,
+            program: Program::Works,
+            needs_password: false,
+        });
     }
     let reader = match family {
         1 => Reader::WordPerfect,
@@ -135,9 +150,27 @@ pub fn detect(data: &[u8]) -> Option<Detected> {
     };
     let program = match reader {
         Reader::WordPerfect => Program::WordPerfect,
-        Reader::Works => Program::from_wps(creator),
+        Reader::Works | Reader::WorksXlr => Program::from_wps(creator),
     };
     Some(Detected { reader, kind, program, needs_password: encrypted != 0 })
+}
+
+/// One stream of an OLE compound file, if it has it.
+pub fn ole_stream(data: &[u8], name: &str) -> Option<Vec<u8>> {
+    let name = CString::new(name).ok()?;
+    let mut out: Vec<u8> = Vec::new();
+    // SAFETY: as for `parse`.
+    let status = unsafe {
+        ldc_ole_stream(data.as_ptr(), data.len(), name.as_ptr(), collect, &mut out as *mut Vec<u8> as *mut c_void)
+    };
+    (status == 0).then_some(out)
+}
+
+/// A Works spreadsheet saved by Works 7 or later: an OLE file with a
+/// "Workbook" stream and Works' own marker stream.
+fn is_works_xlr(data: &[u8]) -> bool {
+    const OLE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+    data.starts_with(&OLE) && ole_stream(data, "WksSSWorkBook").is_some() && ole_stream(data, "Workbook").is_some()
 }
 
 extern "C" fn collect(ctx: *mut c_void, bytes: *const c_char, len: usize) {
@@ -193,6 +226,8 @@ mod tests {
         let quattro = detect(&sample("testQUATTRO.qpw")).unwrap();
         assert_eq!((quattro.program, quattro.kind), (Program::QuattroPro, Kind::Spreadsheet));
         assert_eq!(detect(b"just some plain text, nothing more"), None);
+        let xlr = detect(&sample("testWORKSSpreadsheet7.0.xlr")).unwrap();
+        assert_eq!((xlr.reader, xlr.kind), (Reader::WorksXlr, Kind::Spreadsheet));
     }
 
     /// Writes every sample's event stream to target/events, to look at.

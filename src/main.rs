@@ -8,10 +8,14 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod biff;
 mod convert;
 mod engine;
 mod events;
+mod license;
 mod model;
+mod preview;
+mod scenes;
 mod write;
 mod feedback;
 mod settings;

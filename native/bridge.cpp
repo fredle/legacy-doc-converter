@@ -341,4 +341,35 @@ int ldc_parse(const unsigned char *data, size_t len, const char *password, ldc_s
 	}
 }
 
+// Hands `sink` the bytes of one stream inside an OLE compound file (used for
+// the "Workbook" stream of Works .xlr files). Returns 0 when found.
+int ldc_ole_stream(const unsigned char *data, size_t len, const char *name, ldc_sink sink, void *ctx)
+{
+	try
+	{
+		librevenge::RVNGStringStream input(data, static_cast<unsigned int>(len));
+		if (!input.isStructured() || !input.existsSubStream(name))
+			return LDC_NOT_SUPPORTED;
+		librevenge::RVNGInputStream *sub = input.getSubStreamByName(name);
+		if (!sub)
+			return LDC_NOT_SUPPORTED;
+		std::string out;
+		while (!sub->isEnd())
+		{
+			unsigned long read = 0;
+			const unsigned char *chunk = sub->read(65536, read);
+			if (!chunk || read == 0)
+				break;
+			out.append(reinterpret_cast<const char *>(chunk), read);
+		}
+		delete sub;
+		sink(ctx, out.data(), out.size());
+		return LDC_OK;
+	}
+	catch (...)
+	{
+		return LDC_UNKNOWN_ERROR;
+	}
+}
+
 } // extern "C"
