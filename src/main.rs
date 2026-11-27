@@ -8,6 +8,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod engine;
 mod feedback;
 mod settings;
 mod shots;
