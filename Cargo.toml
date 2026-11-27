@@ -1,0 +1,24 @@
+[package]
+name = "legacy_doc_converter"
+version = "0.1.0"
+edition = "2024"
+description = "Convert old WordPerfect, Works, Lotus 1-2-3 and Quattro Pro files to formats that open today."
+repository = "https://github.com/fredle/legacy-doc-converter"
+
+[dependencies]
+eframe = { version = "0.36.2", default-features = false, features = ["glow", "default_fonts"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+velopack = "1.2"
+# Already in the build through velopack; used to send in-app feedback.
+ureq = "3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[build-dependencies]
+winresource = "0.1.31"
