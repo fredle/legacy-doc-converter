@@ -195,6 +195,26 @@ mod tests {
         assert_eq!(detect(b"just some plain text, nothing more"), None);
     }
 
+    /// Writes every sample's event stream to target/events, to look at.
+    #[test]
+    #[ignore]
+    fn dump_events() {
+        let dir = format!("{}/target/events", env!("CARGO_MANIFEST_DIR"));
+        std::fs::create_dir_all(&dir).unwrap();
+        for entry in std::fs::read_dir(format!("{}/tests/samples", env!("CARGO_MANIFEST_DIR"))).unwrap() {
+            let path = entry.unwrap().path();
+            let data = std::fs::read(&path).unwrap();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let detected = detect(&data);
+            let out = match parse(&data, None) {
+                Ok(events) => events,
+                Err(e) => format!("ERROR {e:?}"),
+            };
+            println!("{name}: {detected:?} {} bytes", out.len());
+            std::fs::write(format!("{dir}/{name}.jsonl"), out).unwrap();
+        }
+    }
+
     #[test]
     fn parse_gives_an_event_stream() {
         let events = parse(&sample("WP6.wpd"), None).unwrap();

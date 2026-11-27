@@ -8,7 +8,11 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod convert;
 mod engine;
+mod events;
+mod model;
+mod write;
 mod feedback;
 mod settings;
 mod shots;
