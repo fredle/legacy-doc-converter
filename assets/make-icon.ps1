@@ -12,10 +12,10 @@
 
 Add-Type -AssemblyName System.Drawing
 
-# The tile's gradient, top-left to bottom-right: the app's accent, lighter to
-# deeper. Keep them close in hue; the mark on top is white.
-$TileTop    = [System.Drawing.Color]::FromArgb(255, 24, 162, 146)
-$TileBottom = [System.Drawing.Color]::FromArgb(255, 11, 95, 88)
+# The tile, top-left to bottom-right: the app's accent, kept within a shade
+# so it reads as flat. The mark on top carries the tones.
+$TileTop    = [System.Drawing.Color]::FromArgb(255, 19, 128, 118)
+$TileBottom = [System.Drawing.Color]::FromArgb(255, 13, 110, 102)
 
 function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
     $p = [System.Drawing.Drawing2D.GraphicsPath]::new()
@@ -28,23 +28,32 @@ function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$
     $p
 }
 
-# Draws the mark: one simple white shape that says what the app does, made of
-# a few thick filled forms so it survives at 16 px. No letters, no initials,
-# no thin lines, no more than three elements.
-#   $g      the Graphics to draw on (anti-aliased)
-#   $left, $top, $size   the square the mark must stay inside
-# The mark: a 3.5-inch diskette, the thing these old files lived on. One
-# white body with two openings cut out of it (the shutter window and the
-# label), so the tile shows through.
 function Draw-Mark($g, [single]$left, [single]$top, [single]$size) {
-    $white = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::White)
-    $path = New-RoundRect $left $top $size $size ($size * 0.12)
-    $shutter = New-RoundRect ($left + $size * 0.56) ($top + $size * 0.08) ($size * 0.16) ($size * 0.26) ($size * 0.03)
-    $label = New-RoundRect ($left + $size * 0.17) ($top + $size * 0.50) ($size * 0.66) ($size * 0.40) ($size * 0.05)
-    $path.AddPath($shutter, $false)
-    $path.AddPath($label, $false)
-    $g.FillPath($white, $path)
-    $white.Dispose()
+    # A document lifted out of an archive box: old files brought back into use.
+    function P([single]$u, [single]$v) { [System.Drawing.PointF]::new($left + $u * $size, $top + $v * $size) }
+    function B([int]$r, [int]$gr, [int]$b) { [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, $r, $gr, $b)) }
+    function FillR($brush, [single]$u, [single]$v, [single]$w, [single]$h) { $g.FillRectangle($brush, $left + $u * $size, $top + $v * $size, $w * $size, $h * $size) }
+    function RR($brush, [single]$u, [single]$v, [single]$w, [single]$h, [single]$r) {
+        $p = New-RoundRect ($left + $u * $size) ($top + $v * $size) ($w * $size) ($h * $size) ($r * $size); $g.FillPath($brush, $p); $p.Dispose()
+    }
+    $white = B 255 255 255
+    $fold = B 196 232 226
+    $line = B 62 168 156      # text on the page
+    $box = B 255 201 92       # the box front: warm card against the teal
+    $boxTop = B 226 160 44    # the box's inside edge
+    $slot = B 9 84 78         # hand hole
+
+    # The inside back of the box, then the page standing in it.
+    RR $boxTop 0.02 0.46 0.96 0.20 0.05
+    $g.FillPolygon($white, [System.Drawing.PointF[]]@((P 0.22 0.0), (P 0.60 0.0), (P 0.78 0.18), (P 0.78 0.80), (P 0.22 0.80)))
+    $g.FillPolygon($fold, [System.Drawing.PointF[]]@((P 0.60 0.0), (P 0.78 0.18), (P 0.60 0.18)))
+    FillR $line 0.31 0.14 0.22 0.07
+    FillR $line 0.31 0.28 0.38 0.07
+    FillR $line 0.31 0.42 0.38 0.07
+    # The box front covers the foot of the page.
+    RR $box 0.02 0.58 0.96 0.42 0.07
+    RR $slot 0.36 0.72 0.28 0.10 0.05
+    foreach ($b in $white, $fold, $line, $box, $boxTop, $slot) { $b.Dispose() }
 }
 
 # ------------------------------------------------------- Factory plumbing
