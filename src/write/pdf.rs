@@ -726,7 +726,7 @@ pub fn write(doc: &TextDoc) -> Result<Vec<u8>, String> {
         page_number: 0,
     };
     if layout.fonts.primary(&Style::default()).is_none() {
-        return Err("No usable font was found in the Windows Fonts folder.".into());
+        return Err(super::NO_FONT.into());
     }
     layout.new_page();
     layout.blocks(&doc.body);

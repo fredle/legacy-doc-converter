@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::engine::{self, Detected, Kind, ReadError};
+use crate::i18n::{Strings, fill};
 use crate::model::Document;
 use crate::write::{self, SheetFormat, TextFormat};
 
@@ -21,38 +22,79 @@ const MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// How long one file may take to read before it is given up on.
 const READ_TIMEOUT: Duration = Duration::from_secs(90);
 
+/// What a file turned out to be when the readers do not know it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Other {
+    Empty,
+    WordDoc,
+    ExcelBook,
+    Modern,
+    Pdf,
+    Rtf,
+    PlainText,
+    Unknown,
+}
+
+/// Why opening or saving a file failed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Why {
+    Gone,
+    Denied,
+    WouldReplace,
+    NoFont,
+    /// The system's own words.
+    Other(String),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Problem {
     /// Not a format the readers know; says what it looks like instead.
-    NotSupported(String),
+    NotSupported(Other),
     PasswordProtected,
     WrongPassword,
     Damaged,
     TooLarge,
-    Unreadable(String),
+    Unreadable(Why),
     /// The reader crashed or hung on this file.
     ReaderStopped,
-    WriteFailed(String),
+    WriteFailed(Why),
 }
 
 impl Problem {
     /// One plain sentence for the file list.
-    pub fn message(&self) -> String {
+    pub fn message(&self, t: &Strings) -> String {
+        let why = |w: &Why| match w {
+            Why::Gone => t.why_gone.to_owned(),
+            Why::Denied => t.why_denied.to_owned(),
+            Why::WouldReplace => t.why_replace.to_owned(),
+            Why::NoFont => t.why_no_font.to_owned(),
+            Why::Other(e) => e.clone(),
+        };
         match self {
-            Problem::NotSupported(what) => what.clone(),
-            Problem::PasswordProtected => "This file is protected with a password.".into(),
-            Problem::WrongPassword => "That password does not open this file.".into(),
-            Problem::Damaged => "The file is damaged or incomplete, so it could not be read.".into(),
-            Problem::TooLarge => "This file is too large to be an old document.".into(),
-            Problem::Unreadable(e) => format!("Could not open the file: {e}"),
-            Problem::ReaderStopped => "Reading stopped on this file. It may be damaged.".into(),
-            Problem::WriteFailed(e) => format!("Could not save the converted file: {e}"),
+            Problem::NotSupported(what) => match what {
+                Other::Empty => t.o_empty,
+                Other::WordDoc => t.o_word,
+                Other::ExcelBook => t.o_excel,
+                Other::Modern => t.o_modern,
+                Other::Pdf => t.o_pdf,
+                Other::Rtf => t.o_rtf,
+                Other::PlainText => t.o_text,
+                Other::Unknown => t.o_unknown,
+            }
+            .to_owned(),
+            Problem::PasswordProtected => t.p_password.to_owned(),
+            Problem::WrongPassword => t.p_wrong_password.to_owned(),
+            Problem::Damaged => t.p_damaged.to_owned(),
+            Problem::TooLarge => t.p_too_large.to_owned(),
+            Problem::Unreadable(e) => fill(t.p_unreadable, &[("why", &why(e))]),
+            Problem::ReaderStopped => t.p_reader_stopped.to_owned(),
+            Problem::WriteFailed(e) => fill(t.p_write_failed, &[("why", &why(e))]),
         }
     }
 }
 
-/// What a file is when the readers do not recognise it, in plain words.
-pub fn describe_other(data: &[u8]) -> String {
+/// What a file is when the readers do not recognise it.
+pub fn describe_other(data: &[u8]) -> Other {
     let starts = |magic: &[u8]| data.starts_with(magic);
     let ole = starts(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
     let contains = |needle: &str| {
@@ -60,21 +102,21 @@ pub fn describe_other(data: &[u8]) -> String {
         data.windows(wide.len()).any(|w| w == wide.as_slice())
     };
     if data.is_empty() {
-        "The file is empty.".into()
+        Other::Empty
     } else if ole && contains("WordDocument") {
-        "This is a Word 97-2003 document (.doc), which current Office apps open directly.".into()
+        Other::WordDoc
     } else if ole && contains("Workbook") {
-        "This is an Excel 97-2003 workbook, which current spreadsheet apps open directly.".into()
+        Other::ExcelBook
     } else if starts(b"PK\x03\x04") {
-        "This is already a modern Office or OpenDocument file.".into()
+        Other::Modern
     } else if starts(b"%PDF") {
-        "This is a PDF, not a document this app converts.".into()
+        Other::Pdf
     } else if starts(b"{\\rtf") {
-        "This is an RTF file, which current word processors open directly.".into()
+        Other::Rtf
     } else if data.iter().take(4096).all(|&b| b == b'\t' || b == b'\n' || b == b'\r' || b >= 0x20) {
-        "This looks like plain text, which any editor opens.".into()
+        Other::PlainText
     } else {
-        "This is not a WordPerfect, Works, Lotus 1-2-3 or Quattro Pro file this app can read.".into()
+        Other::Unknown
     }
 }
 
@@ -86,11 +128,11 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>, Problem> {
     std::fs::read(path).map_err(|e| Problem::Unreadable(io_message(&e)))
 }
 
-fn io_message(e: &std::io::Error) -> String {
+fn io_message(e: &std::io::Error) -> Why {
     match e.kind() {
-        std::io::ErrorKind::NotFound => "it is no longer there.".into(),
-        std::io::ErrorKind::PermissionDenied => "Windows denied access to it.".into(),
-        _ => e.to_string(),
+        std::io::ErrorKind::NotFound => Why::Gone,
+        std::io::ErrorKind::PermissionDenied => Why::Denied,
+        _ => Why::Other(e.to_string()),
     }
 }
 
@@ -339,7 +381,7 @@ pub fn convert(
 }
 
 pub fn save(doc: &Document, source: &Source, dest: &Destination, text: TextFormat, sheets: SheetFormat) -> Result<Vec<PathBuf>, Problem> {
-    let outputs = write::write(doc, text, sheets).map_err(Problem::WriteFailed)?;
+    let outputs = write::write(doc, text, sheets).map_err(|e| Problem::WriteFailed(if e == write::NO_FONT { Why::NoFont } else { Why::Other(e) }))?;
     let dir = output_dir(source, dest);
     std::fs::create_dir_all(&dir).map_err(|e| Problem::WriteFailed(io_message(&e)))?;
     let stem = source.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Converted".into());
@@ -352,7 +394,7 @@ pub fn save(doc: &Document, source: &Source, dest: &Destination, text: TextForma
         let path = free_path(&dir, &name, output.extension, &|p| p.exists() || written.contains(&p.to_path_buf()));
         // Never write over the original, whatever the names.
         if same_file(&path, &source.path) {
-            return Err(Problem::WriteFailed("the new file would replace the original.".into()));
+            return Err(Problem::WriteFailed(Why::WouldReplace));
         }
         std::fs::write(&path, &output.bytes).map_err(|e| Problem::WriteFailed(io_message(&e)))?;
         written.push(path);
@@ -370,6 +412,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Lang;
 
     fn samples() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("samples")
@@ -377,11 +420,11 @@ mod tests {
 
     #[test]
     fn other_formats_are_named_plainly() {
-        assert!(describe_other(b"PK\x03\x04rest").contains("modern Office"));
-        assert!(describe_other(b"%PDF-1.4").contains("PDF"));
-        assert!(describe_other(b"Dear Sir,\r\nThanks.").contains("plain text"));
-        assert!(describe_other(&[0, 1, 2, 3, 0xFF]).contains("not a WordPerfect"));
-        assert_eq!(describe_other(b""), "The file is empty.");
+        assert_eq!(describe_other(b"PK\x03\x04rest"), Other::Modern);
+        assert_eq!(describe_other(b"%PDF-1.4"), Other::Pdf);
+        assert_eq!(describe_other(b"Dear Sir,\r\nThanks."), Other::PlainText);
+        assert_eq!(describe_other(&[0, 1, 2, 3, 0xFF]), Other::Unknown);
+        assert_eq!(describe_other(b""), Other::Empty);
     }
 
     #[test]
@@ -432,7 +475,7 @@ mod tests {
         std::fs::write(&other, b"Just a text file with a misleading name.").unwrap();
         let source = Source { path: other, sub_dir: PathBuf::new() };
         let err = convert(&source, &Destination::BesideOriginals, TextFormat::Docx, SheetFormat::Xlsx, None).unwrap_err();
-        assert!(err.message().contains("plain text"), "{err:?}");
+        assert!(err.message(Lang::En.strings()).contains("plain text"), "{err:?}");
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 

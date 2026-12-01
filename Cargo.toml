@@ -17,6 +17,7 @@ flate2 = "1"
 base64 = "0.23"
 ed25519-dalek = "3"
 rfd = "0.18"
+windows = { version = "0.62.2", features = ["Win32_Globalization"] }
 
 [profile.release]
 opt-level = "s"

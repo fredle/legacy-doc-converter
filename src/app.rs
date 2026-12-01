@@ -13,6 +13,7 @@ use eframe::egui::{self, Rect, Sense, pos2, vec2};
 
 use crate::convert::{self, Destination, Problem, Source};
 use crate::engine::{Detected, Kind, Program, Reader};
+use crate::i18n::{Lang, Strings, fill};
 use crate::model::Document;
 use crate::shots::Shots;
 use crate::theme::{self, Icon, Palette};
@@ -154,23 +155,24 @@ enum Action {
 }
 
 /// What kind of file a row is, in words.
-fn kind_label(d: &Detected) -> String {
-    let what = match d.kind {
-        Kind::Text => "document",
-        Kind::Spreadsheet => "spreadsheet",
-        Kind::Database => "database",
+fn kind_label(d: &Detected, t: &Strings) -> String {
+    let (template, noun) = match d.kind {
+        Kind::Text => (t.kind_document, t.noun_document),
+        Kind::Spreadsheet => (t.kind_spreadsheet, t.noun_spreadsheet),
+        Kind::Database => (t.kind_database, t.noun_database),
     };
     match (d.reader, d.program) {
-        (Reader::WordPerfect, _) => "WordPerfect document".into(),
-        (_, Program::Lotus) => "Lotus 1-2-3 spreadsheet".into(),
-        (_, Program::QuattroPro) => "Quattro Pro spreadsheet".into(),
-        (_, program) => format!("{} {what}", program.label()),
+        (Reader::WordPerfect, _) => fill(t.kind_document, &[("p", "WordPerfect")]),
+        (_, Program::Lotus) => fill(t.kind_spreadsheet, &[("p", "Lotus 1-2-3")]),
+        (_, Program::QuattroPro) => fill(t.kind_spreadsheet, &[("p", "Quattro Pro")]),
+        (_, Program::Other) => noun.to_owned(),
+        (_, program) => fill(template, &[("p", program.label())]),
     }
 }
 
-pub fn file_size(bytes: u64) -> String {
+pub fn file_size(bytes: u64, t: &Strings) -> String {
     if bytes < 1024 {
-        format!("{bytes} bytes")
+        fill(t.n_bytes, &[("n", &bytes.to_string())])
     } else if bytes < 1024 * 1024 {
         format!("{} KB", bytes.div_ceil(1024))
     } else {
@@ -179,22 +181,23 @@ pub fn file_size(bytes: u64) -> String {
 }
 
 /// "Convert 3 files".
-pub fn convert_label(n: usize) -> String {
+pub fn convert_label(n: usize, t: &Strings) -> String {
     match n {
-        0 => "Convert".into(),
-        1 => "Convert 1 file".into(),
-        n => format!("Convert {n} files"),
+        0 => t.convert.into(),
+        1 => t.convert_one.into(),
+        n => fill(t.convert_n, &[("n", &n.to_string())]),
     }
 }
 
 /// The line under a finished run.
-pub fn summary_line(converted: usize, failed: usize) -> String {
-    let files = |n: usize| if n == 1 { "file" } else { "files" };
+pub fn summary_line(converted: usize, failed: usize, t: &Strings) -> String {
+    let done = fill(t.summary_converted, &[("n", &converted.to_string())]);
+    let bad = fill(t.summary_failed, &[("n", &failed.to_string())]);
     match (converted, failed) {
-        (0, 0) => "Nothing was converted.".into(),
-        (c, 0) => format!("Converted {c} {}.", files(c)),
-        (0, f) => format!("{f} {} could not be converted.", files(f)),
-        (c, f) => format!("Converted {c} {}. {f} could not be converted.", files(c)),
+        (0, 0) => t.summary_nothing.into(),
+        (_, 0) => done,
+        (0, _) => bad,
+        _ => format!("{done} {bad}"),
     }
 }
 
@@ -210,6 +213,8 @@ pub struct App {
     rx: Receiver<Msg>,
     run: Option<RunState>,
     summary: Option<Summary>,
+    lang: Lang,
+    t: &'static Strings,
     licensed: bool,
     show_unlock: bool,
     key_input: String,
@@ -218,7 +223,6 @@ pub struct App {
 impl App {
     fn new(args: &[String], ctx: &egui::Context) -> Self {
         theme::apply(ctx);
-        theme::install_fonts(ctx);
         // For checking both looks without changing Windows' setting.
         if let Some(theme) = crate::shots::theme_from_args(args) {
             ctx.set_theme(theme);
@@ -226,12 +230,15 @@ impl App {
         let shots = Shots::from_args(args);
         let (tx, rx) = channel();
         let settings = crate::settings::load();
+        // Store screenshots are in English; otherwise follow the saved choice, then Windows.
+        let lang = if shots.is_some() { Lang::En } else { settings.language.unwrap_or_else(Lang::system) };
+        theme::install_fonts(ctx, &[lang, Lang::system()]);
         let licensed = crate::license::verify(&settings.license_key).is_some();
         let mut app = Self {
             settings,
             version: crate::update::current_version(),
             shots,
-            feedback: Default::default(),
+            feedback: { let mut f = crate::feedback::Feedback::default(); f.set_texts(lang.feedback_texts()); f },
             rows: Vec::new(),
             selected: None,
             next_id: 1,
@@ -239,6 +246,8 @@ impl App {
             rx,
             run: None,
             summary: None,
+            lang,
+            t: lang.strings(),
             licensed,
             show_unlock: false,
             key_input: String::new(),
@@ -264,6 +273,15 @@ impl App {
         if self.shots.is_none() {
             crate::settings::save(&self.settings);
         }
+    }
+
+    fn set_language(&mut self, lang: Lang, ctx: &egui::Context) {
+        self.feedback.set_texts(lang.feedback_texts());
+        self.lang = lang;
+        self.t = lang.strings();
+        theme::install_fonts(ctx, &[lang, Lang::system()]);
+        self.settings.language = Some(lang);
+        self.save();
     }
 
     fn destination(&self) -> Destination {
@@ -489,8 +507,8 @@ impl App {
         match action {
             Action::AddFiles => {
                 if let Some(files) = rfd::FileDialog::new()
-                    .add_filter("Old documents and spreadsheets", convert::EXTENSIONS)
-                    .add_filter("All files", &["*"])
+                    .add_filter(self.t.filter_old, convert::EXTENSIONS)
+                    .add_filter(self.t.filter_all, &["*"])
                     .pick_files()
                 {
                     self.add_paths(&files, ctx);
@@ -729,31 +747,32 @@ impl App {
             painter.rect_filled(area.expand(4.0), theme::CARD_RADIUS, p.bg.gamma_multiply(0.85));
             painter.rect_stroke(area.expand(4.0), theme::CARD_RADIUS, egui::Stroke::new(2.0, p.accent), egui::StrokeKind::Inside);
             theme::paint_diskette(&painter, area.center() - vec2(0.0, 30.0), 64.0, p);
-            let g = painter.layout_no_wrap("Drop to add these files".into(), theme::title(), p.text);
+            let g = painter.layout_no_wrap(self.t.drop_overlay.into(), theme::title(), p.text);
             painter.galley(area.center() + vec2(-g.size().x / 2.0, 16.0), g, p.text);
         }
     }
 
     fn files_card(&mut self, ui: &mut egui::Ui, p: Palette, actions: &mut Vec<Action>) {
         let height = ui.available_height();
+        let t = self.t;
         theme::card(p).show(ui, |ui| {
             ui.set_min_height(height - 26.0);
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                theme::section_label(ui, "Files", p);
+                theme::section_label(ui, t.files, p);
                 if !self.rows.is_empty() {
                     ui.label(egui::RichText::new(self.rows.len().to_string()).font(theme::small()).color(p.muted));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let busy = self.run.is_some();
-                    if !self.rows.is_empty() && !busy && theme::link(ui, "Clear", p).clicked() {
+                    if !self.rows.is_empty() && !busy && theme::link(ui, t.clear, p).clicked() {
                         actions.push(Action::Clear);
                     }
                     ui.add_space(4.0);
-                    if theme::icon_label_button(ui, Icon::Folder, "Add folder", p).clicked() {
+                    if theme::icon_label_button(ui, Icon::Folder, t.add_folder, p).clicked() {
                         actions.push(Action::AddFolder);
                     }
-                    if theme::icon_label_button(ui, Icon::Plus, "Add files", p)
+                    if theme::icon_label_button(ui, Icon::Plus, t.add_files, p)
                         .on_hover_text("Ctrl+O")
                         .clicked()
                     {
@@ -779,12 +798,9 @@ impl App {
         let rect = ui.available_rect_before_wrap();
         let centre = rect.center() - vec2(0.0, 40.0);
         theme::paint_diskette(ui.painter(), centre, 76.0, p);
-        let title = ui.painter().layout_no_wrap("Drop old files or folders here".into(), egui::FontId::new(16.0, theme::semibold()), p.text);
+        let title = ui.painter().layout_no_wrap(self.t.drop_title.into(), egui::FontId::new(16.0, theme::semibold()), p.text);
         ui.painter().galley(centre + vec2(-title.size().x / 2.0, 58.0), title, p.text);
-        let lines = [
-            "WordPerfect, Works, Lotus 1-2-3 and Quattro Pro.",
-            "Folders are searched with their subfolders.",
-        ];
+        let lines = [self.t.drop_line1, self.t.drop_line2];
         for (i, line) in lines.iter().enumerate() {
             let g = ui.painter().layout_no_wrap((*line).into(), theme::body(), p.muted);
             ui.painter().galley(centre + vec2(-g.size().x / 2.0, 86.0 + 20.0 * i as f32), g, p.muted);
@@ -793,6 +809,7 @@ impl App {
     }
 
     fn file_row(&self, ui: &mut egui::Ui, row: &Row, p: Palette, actions: &mut Vec<Action>) {
+        let t = self.t;
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
         let selected = self.selected == Some(row.id);
         let painter = ui.painter();
@@ -817,15 +834,15 @@ impl App {
 
         // Status pill on the right.
         let pill = match (&row.check, &row.status) {
-            (Check::Pending, _) => Some(("Checking", p.muted, p.track)),
-            (Check::Bad(_), _) => Some(("Can't read", p.error, p.error_soft)),
-            (_, Status::Queued) => Some(("Waiting", p.muted, p.track)),
-            (_, Status::Converting) => Some(("Converting", p.accent_text, p.accent_soft)),
-            (_, Status::Done(_)) => Some(("Done", p.success, p.success_soft)),
-            (_, Status::Failed(Problem::PasswordProtected | Problem::WrongPassword)) => Some(("Password", p.warn, p.warn_soft)),
-            (_, Status::Failed(_)) => Some(("Failed", p.error, p.error_soft)),
-            (_, Status::Skipped) => Some(("Not in this batch", p.warn, p.warn_soft)),
-            (Check::Ok(d), Status::Ready) if d.needs_password && row.password.is_empty() => Some(("Password", p.warn, p.warn_soft)),
+            (Check::Pending, _) => Some((t.st_checking, p.muted, p.track)),
+            (Check::Bad(_), _) => Some((t.st_cant_read, p.error, p.error_soft)),
+            (_, Status::Queued) => Some((t.st_waiting, p.muted, p.track)),
+            (_, Status::Converting) => Some((t.st_converting, p.accent_text, p.accent_soft)),
+            (_, Status::Done(_)) => Some((t.st_done, p.success, p.success_soft)),
+            (_, Status::Failed(Problem::PasswordProtected | Problem::WrongPassword)) => Some((t.st_password, p.warn, p.warn_soft)),
+            (_, Status::Failed(_)) => Some((t.st_failed, p.error, p.error_soft)),
+            (_, Status::Skipped) => Some((t.st_not_in_batch, p.warn, p.warn_soft)),
+            (Check::Ok(d), Status::Ready) if d.needs_password && row.password.is_empty() => Some((t.st_password, p.warn, p.warn_soft)),
             _ => None,
         };
         let mut right = rect.right() - 10.0;
@@ -837,7 +854,7 @@ impl App {
                 painter.circle_filled(close.center(), 12.0, p.track);
             }
             theme::paint_icon(painter, close.center(), Icon::Close, if r.hovered() { p.text } else { p.muted });
-            if r.on_hover_text("Remove from the list").clicked() {
+            if r.on_hover_text(t.remove_hint).clicked() {
                 actions.push(Action::Remove(row.id));
             }
             right -= 30.0;
@@ -864,16 +881,16 @@ impl App {
         let name = theme::truncated(painter, &row.name(), egui::FontId::new(14.5, theme::semibold()), p.text, width);
         painter.galley(pos2(text_left, rect.top() + 8.0), name, p.text);
         let (detail, color) = match (&row.check, &row.status) {
-            (Check::Pending, _) => ("Checking what this file is".to_owned(), p.muted),
-            (Check::Bad(problem), _) => (problem.message(), p.error),
-            (_, Status::Failed(problem)) => (problem.message(), if matches!(problem, Problem::PasswordProtected) { p.warn } else { p.error }),
-            (_, Status::Skipped) => (format!("The free version converts {} files per batch.", crate::license::FREE_BATCH), p.warn),
+            (Check::Pending, _) => (t.detail_checking.to_owned(), p.muted),
+            (Check::Bad(problem), _) => (problem.message(t), p.error),
+            (_, Status::Failed(problem)) => (problem.message(t), if matches!(problem, Problem::PasswordProtected) { p.warn } else { p.error }),
+            (_, Status::Skipped) => (fill(t.detail_skipped, &[("n", &crate::license::FREE_BATCH.to_string())]), p.warn),
             (_, Status::Done(files)) => {
                 let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
-                (format!("Saved as {}", names.join(", ")), p.muted)
+                (fill(t.saved_as, &[("names", &names.join(", "))]), p.muted)
             }
             (Check::Ok(d), _) => {
-                let mut s = format!("{} \u{00B7} {}", kind_label(d), file_size(row.size));
+                let mut s = format!("{} \u{00B7} {}", kind_label(d, t), file_size(row.size, t));
                 if !row.source.sub_dir.as_os_str().is_empty() {
                     s = format!("{} \u{00B7} {}", row.source.sub_dir.display(), s);
                 }
@@ -890,13 +907,14 @@ impl App {
 
     fn preview_card(&mut self, ui: &mut egui::Ui, p: Palette, actions: &mut Vec<Action>) {
         let height = ui.available_height();
+        let t = self.t;
         let Some(index) = self.selected.and_then(|id| self.rows.iter().position(|r| r.id == id)) else {
             theme::card(p).show(ui, |ui| {
                 ui.set_min_height(height - 26.0);
                 ui.set_width(ui.available_width());
-                theme::section_label(ui, "Preview", p);
+                theme::section_label(ui, t.preview, p);
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new("Pick a file in the list to read it here before converting.").color(p.muted));
+                ui.label(egui::RichText::new(t.preview_empty).color(p.muted));
             });
             return;
         };
@@ -905,10 +923,10 @@ impl App {
             ui.set_width(ui.available_width());
             let row = &mut self.rows[index];
             ui.horizontal(|ui| {
-                theme::section_label(ui, "Preview", p);
+                theme::section_label(ui, t.preview, p);
                 if let Some(d) = row.detected() {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        theme::pill(ui, &kind_label(&d), p.accent_text, p.accent_soft);
+                        theme::pill(ui, &kind_label(&d, t), p.accent_text, p.accent_soft);
                     });
                 }
             });
@@ -921,7 +939,7 @@ impl App {
             ui.add_space(8.0);
             match (row.check.clone(), row.preview.clone()) {
                 (Check::Pending, _) | (_, Preview::Loading) => {
-                    ui.label(egui::RichText::new("Reading the file").color(p.muted));
+                    ui.label(egui::RichText::new(t.reading).color(p.muted));
                     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width().min(260.0), 6.0), Sense::hover());
                     theme::progress_track(ui.painter(), bar, None, ui.input(|i| i.time), p);
                     ui.ctx().request_repaint();
@@ -933,36 +951,36 @@ impl App {
                         let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
                         let (icon, color) = if password { (Icon::Lock, p.warn) } else { (Icon::Warning, p.error) };
                         theme::paint_icon(ui.painter(), r.center(), icon, color);
-                        ui.label(egui::RichText::new(problem.message()).color(p.text));
+                        ui.label(egui::RichText::new(problem.message(t)).color(p.text));
                     });
                     if password {
                         ui.add_space(8.0);
-                        ui.label(egui::RichText::new("Type its password to read and convert it.").color(p.muted));
+                        ui.label(egui::RichText::new(t.password_prompt).color(p.muted));
                         ui.horizontal(|ui| {
                             let edit = egui::TextEdit::singleline(&mut row.password)
                                 .password(true)
-                                .hint_text("Password")
+                                .hint_text(t.password_hint)
                                 .desired_width(220.0)
                                 .min_size(vec2(0.0, theme::CONTROL_HEIGHT));
                             let r = ui.add(edit);
                             let submit = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                            if (ui.add(theme::secondary_button(p, "Open")).clicked() || submit) && !row.password.is_empty() {
+                            if (ui.add(theme::secondary_button(p, t.open)).clicked() || submit) && !row.password.is_empty() {
                                 actions.push(Action::UsePassword(row.id));
                             }
                         });
                     } else if matches!(problem, Problem::NotSupported(_)) {
                         ui.add_space(6.0);
                         ui.label(
-                            egui::RichText::new("The app reads WordPerfect, Works, Lotus 1-2-3 and Quattro Pro files, whatever their names end in.")
+                            egui::RichText::new(t.not_supported_hint)
                                 .font(theme::small())
                                 .color(p.muted),
                         );
                     }
                 }
                 (_, Preview::Ready(doc)) => match doc.as_ref() {
-                    Document::Text(text) => crate::preview::text(ui, text, p),
+                    Document::Text(text) => crate::preview::text(ui, text, p, t),
                     Document::Sheets(book) => {
-                        if let Some(sheet) = crate::preview::sheets(ui, book, row.sheet, p) {
+                        if let Some(sheet) = crate::preview::sheets(ui, book, row.sheet, p, t) {
                             actions.push(Action::ShowSheet(row.id, sheet));
                         }
                     }
@@ -974,6 +992,7 @@ impl App {
 
     fn options_card(&mut self, ui: &mut egui::Ui, p: Palette, actions: &mut Vec<Action>) {
         let height = ui.available_height();
+        let t = self.t;
         theme::card(p).show(ui, |ui| {
             ui.set_min_height(height - 26.0);
             ui.set_width(ui.available_width());
@@ -986,7 +1005,7 @@ impl App {
             };
             ui.add_enabled_ui(!busy, |ui| {
                 ui.horizontal(|ui| {
-                    field(ui, "Documents to");
+                    field(ui, t.documents_to);
                     let labels: Vec<&str> = TextFormat::ALL.iter().map(|f| f.label()).collect();
                     let current = TextFormat::ALL.iter().position(|f| *f == self.settings.text_format).unwrap_or(0);
                     if let Some(i) = theme::segmented(ui, egui::Id::new("text-format"), &labels, current, p) {
@@ -995,7 +1014,7 @@ impl App {
                     }
                 });
                 ui.horizontal(|ui| {
-                    field(ui, "Spreadsheets to");
+                    field(ui, t.spreadsheets_to);
                     let labels: Vec<&str> = SheetFormat::ALL.iter().map(|f| f.label()).collect();
                     let current = SheetFormat::ALL.iter().position(|f| *f == self.settings.sheet_format).unwrap_or(0);
                     let w = ui.available_width();
@@ -1008,12 +1027,12 @@ impl App {
                     });
                 });
                 ui.horizontal(|ui| {
-                    field(ui, "Save");
+                    field(ui, t.save);
                     let w = ui.available_width();
                     let current = usize::from(self.settings.use_out_dir && self.settings.out_dir.is_some());
                     ui.scope(|ui| {
                         ui.set_max_width(w * 0.62);
-                        if let Some(i) = theme::segmented(ui, egui::Id::new("dest"), &["Next to the originals", "In one folder"], current, p) {
+                        if let Some(i) = theme::segmented(ui, egui::Id::new("dest"), &[t.next_to_originals, t.in_one_folder], current, p) {
                             if i == 1 && self.settings.out_dir.is_none() {
                                 actions.push(Action::ChooseFolder);
                             } else {
@@ -1022,15 +1041,15 @@ impl App {
                             }
                         }
                     });
-                    if current == 1 && theme::link(ui, "Change folder", p).clicked() {
+                    if current == 1 && theme::link(ui, t.change_folder, p).clicked() {
                         actions.push(Action::ChooseFolder);
                     }
                 });
             });
             // Where the files go, in words.
             let hint = match (&self.settings.out_dir, self.settings.use_out_dir) {
-                (Some(dir), true) => format!("Into {}, keeping the folders you added", dir.display()),
-                _ => "Each new file is saved beside its original. Originals are never changed.".into(),
+                (Some(dir), true) => fill(t.hint_into, &[("dir", &dir.display().to_string())]),
+                _ => t.hint_beside.into(),
             };
             ui.horizontal(|ui| {
                 ui.add_space(label_w + 8.0);
@@ -1042,14 +1061,11 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add_space(label_w + 8.0);
                     ui.label(
-                        egui::RichText::new(format!(
-                            "Free: one file at a time, or up to {} in a batch.",
-                            crate::license::FREE_BATCH
-                        ))
+                        egui::RichText::new(fill(t.free_batch, &[("n", &crate::license::FREE_BATCH.to_string())]))
                         .font(theme::small())
                         .color(p.muted),
                     );
-                    if theme::link(ui, "Unlock", p).clicked() {
+                    if theme::link(ui, t.unlock, p).clicked() {
                         self.show_unlock = true;
                     }
                 });
@@ -1061,6 +1077,7 @@ impl App {
 
     fn action_row(&mut self, ui: &mut egui::Ui, p: Palette, actions: &mut Vec<Action>) {
         let count = self.rows.iter().filter(|r| r.convertible()).count();
+        let t = self.t;
         ui.horizontal(|ui| {
             let button_w = 220.0;
             let status_w = ui.available_width() - button_w - 8.0;
@@ -1068,7 +1085,7 @@ impl App {
                 ui.set_min_size(vec2(status_w, theme::PRIMARY_HEIGHT));
                 if let Some(run) = &self.run {
                     ui.vertical(|ui| {
-                        let text = format!("Converting {} of {}", (run.finished + 1).min(run.total), run.total);
+                        let text = fill(t.converting_x_of_y, &[("a", &(run.finished + 1).min(run.total).to_string()), ("b", &run.total.to_string())]);
                         ui.label(egui::RichText::new(text).color(p.text));
                         let (bar, _) = ui.allocate_exact_size(vec2(status_w - 8.0, 6.0), Sense::hover());
                         theme::progress_track(ui.painter(), bar, Some(run.finished as f32 / run.total.max(1) as f32), 0.0, p);
@@ -1077,10 +1094,10 @@ impl App {
                     let (icon, color) = if summary.failed == 0 { (Icon::Check, p.success) } else { (Icon::Warning, p.warn) };
                     let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
                     theme::paint_icon(ui.painter(), r.center(), icon, color);
-                    ui.label(egui::RichText::new(summary_line(summary.converted, summary.failed)).color(p.text));
+                    ui.label(egui::RichText::new(summary_line(summary.converted, summary.failed, t)).color(p.text));
                     if let Some(folder) = &summary.folder
                         && summary.converted > 0
-                        && theme::link(ui, "Open folder", p).clicked()
+                        && theme::link(ui, t.open_folder, p).clicked()
                     {
                         actions.push(Action::OpenFolder(folder.clone()));
                     }
@@ -1088,7 +1105,7 @@ impl App {
             });
             if self.run.is_some() {
                 if ui
-                    .add(theme::secondary_button(p, "Cancel").min_size(vec2(button_w, theme::PRIMARY_HEIGHT)))
+                    .add(theme::secondary_button(p, t.cancel).min_size(vec2(button_w, theme::PRIMARY_HEIGHT)))
                     .on_hover_text("Esc")
                     .clicked()
                 {
@@ -1096,7 +1113,7 @@ impl App {
                 }
             } else {
                 let enabled = count > 0;
-                let r = ui.add_enabled(enabled, theme::primary_button(p, convert_label(count), enabled, button_w));
+                let r = ui.add_enabled(enabled, theme::primary_button(p, convert_label(count, t), enabled, button_w));
                 if r.on_hover_text("Enter").clicked() {
                     actions.push(Action::Convert);
                 }
@@ -1106,16 +1123,17 @@ impl App {
 
     fn unlock_window(&mut self, ctx: &egui::Context, p: Palette) {
         let mut open = true;
-        egui::Window::new("Unlock batches")
+        let t = self.t;
+        egui::Window::new(t.unlock_title)
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.label(egui::RichText::new("Paste the licence key from your receipt.").color(p.text));
+                ui.label(egui::RichText::new(t.paste_key).color(p.text));
                 ui.add(egui::TextEdit::singleline(&mut self.key_input).desired_width(320.0).hint_text("LDC1..."));
                 ui.horizontal(|ui| {
-                    if ui.add(theme::secondary_button(p, "Use this key")).clicked()
+                    if ui.add(theme::secondary_button(p, t.use_key)).clicked()
                         && crate::license::verify(&self.key_input).is_some()
                     {
                         self.settings.license_key = self.key_input.trim().to_owned();
@@ -1123,7 +1141,7 @@ impl App {
                         self.show_unlock = false;
                         self.save();
                     }
-                    if theme::link(ui, "Buy a key", p).clicked() {
+                    if theme::link(ui, t.buy_key, p).clicked() {
                         let _ = std::process::Command::new("explorer").arg(crate::license::BUY_URL).spawn();
                     }
                 });
@@ -1135,11 +1153,12 @@ impl App {
 
     fn footer(&mut self, ui: &mut egui::Ui) {
         let p = theme::palette(ui.ctx());
+        let t = self.t;
         ui.horizontal(|ui| {
             let mut auto_update = self.settings.auto_update;
-            let label = egui::RichText::new("Automatically update").font(theme::small()).color(p.muted);
+            let label = egui::RichText::new(t.auto_update).font(theme::small()).color(p.muted);
             if theme::checkbox(ui, &mut auto_update, label)
-                .on_hover_text("Checks for new versions about once a day and installs them in the background.")
+                .on_hover_text(t.auto_update_hint)
                 .changed()
             {
                 self.settings.auto_update = auto_update;
@@ -1153,6 +1172,20 @@ impl App {
                 );
                 ui.add_space(8.0);
                 self.feedback.link(ui);
+                ui.add_space(8.0);
+                let mut chosen = self.lang;
+                egui::ComboBox::from_id_salt("language")
+                    .selected_text(egui::RichText::new(self.lang.name()).font(theme::small()))
+                    .show_ui(ui, |ui| {
+                        for lang in Lang::ALL {
+                            ui.selectable_value(&mut chosen, lang, lang.name());
+                        }
+                    })
+                    .response
+                    .on_hover_text(t.language);
+                if chosen != self.lang {
+                    self.set_language(chosen, ui.ctx());
+                }
             });
         });
     }
@@ -1182,23 +1215,26 @@ mod tests {
 
     #[test]
     fn words_for_counts_and_sizes() {
-        assert_eq!(convert_label(0), "Convert");
-        assert_eq!(convert_label(1), "Convert 1 file");
-        assert_eq!(convert_label(12), "Convert 12 files");
-        assert_eq!(file_size(900), "900 bytes");
-        assert_eq!(file_size(14_336), "14 KB");
-        assert_eq!(file_size(3 * 1024 * 1024 + 200_000), "3.2 MB");
-        assert_eq!(summary_line(1, 0), "Converted 1 file.");
-        assert_eq!(summary_line(8, 1), "Converted 8 files. 1 could not be converted.");
-        assert_eq!(summary_line(0, 2), "2 files could not be converted.");
+        let t = Lang::En.strings();
+        assert_eq!(convert_label(0, t), "Convert");
+        assert_eq!(convert_label(1, t), "Convert 1 file");
+        assert_eq!(convert_label(12, t), "Convert 12 files");
+        assert_eq!(file_size(900, t), "900 bytes");
+        assert_eq!(file_size(14_336, t), "14 KB");
+        assert_eq!(file_size(3 * 1024 * 1024 + 200_000, t), "3.2 MB");
+        assert_eq!(summary_line(1, 0, t), "1 converted.");
+        assert_eq!(summary_line(8, 1, t), "8 converted. 1 could not be converted.");
+        assert_eq!(summary_line(0, 2, t), "2 could not be converted.");
+        assert_eq!(summary_line(0, 0, t), "Nothing was converted.");
     }
 
     #[test]
     fn rows_name_what_they_are() {
+        let t = Lang::En.strings();
         let d = |reader, kind, program| Detected { reader, kind, program, needs_password: false };
-        assert_eq!(kind_label(&d(Reader::WordPerfect, Kind::Text, Program::WordPerfect)), "WordPerfect document");
-        assert_eq!(kind_label(&d(Reader::Works, Kind::Spreadsheet, Program::Lotus)), "Lotus 1-2-3 spreadsheet");
-        assert_eq!(kind_label(&d(Reader::Works, Kind::Database, Program::Works)), "Works database");
-        assert_eq!(kind_label(&d(Reader::Works, Kind::Text, Program::Write)), "Write document");
+        assert_eq!(kind_label(&d(Reader::WordPerfect, Kind::Text, Program::WordPerfect), t), "WordPerfect document");
+        assert_eq!(kind_label(&d(Reader::Works, Kind::Spreadsheet, Program::Lotus), t), "Lotus 1-2-3 spreadsheet");
+        assert_eq!(kind_label(&d(Reader::Works, Kind::Database, Program::Works), t), "Works database");
+        assert_eq!(kind_label(&d(Reader::Works, Kind::Text, Program::Write), t), "Write document");
     }
 }

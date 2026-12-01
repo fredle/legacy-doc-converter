@@ -8,6 +8,9 @@ mod pdf;
 mod rtf;
 pub(crate) mod package;
 mod txt;
+
+/// The error for a PDF when Windows has no usable font; the app words it per language.
+pub const NO_FONT: &str = "no usable font";
 mod xlsx;
 
 use crate::model::{Document, Para, Run};

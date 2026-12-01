@@ -26,6 +26,9 @@ pub struct Settings {
     /// The unlock key, when one has been entered.
     #[serde(default)]
     pub license_key: String,
+    /// Display language; `None` follows Windows.
+    #[serde(default)]
+    pub language: Option<crate::i18n::Lang>,
 }
 
 fn default_true() -> bool {
@@ -42,6 +45,7 @@ impl Default for Settings {
             use_out_dir: false,
             out_dir: None,
             license_key: String::new(),
+            language: None,
         }
     }
 }

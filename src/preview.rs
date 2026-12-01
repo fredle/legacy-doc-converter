@@ -4,6 +4,7 @@
 
 use eframe::egui::{self, Color32, FontFamily, FontId, Rect, Sense, Stroke, pos2, vec2};
 
+use crate::i18n::{Strings, fill};
 use crate::model::{Align, Block, Para, Run, Sheet, Style, TextDoc, Workbook};
 use crate::theme::{self, Palette};
 
@@ -171,14 +172,14 @@ fn table(ui: &mut egui::Ui, t: &crate::model::Table, p: Palette, dark: bool, bas
 }
 
 /// Draws a text document, scrolling, inside the current area.
-pub fn text(ui: &mut egui::Ui, doc: &TextDoc, p: Palette) {
+pub fn text(ui: &mut egui::Ui, doc: &TextDoc, p: Palette, t: &Strings) {
     let dark = ui.ctx().theme() == egui::Theme::Dark;
     let base = 14.0;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.set_width(ui.available_width() - 8.0);
         if doc.body.is_empty() {
-            ui.label(egui::RichText::new("This document has no text.").color(p.muted));
+            ui.label(egui::RichText::new(t.no_text).color(p.muted));
         }
         for block in doc.body.iter().take(MAX_BLOCKS) {
             match block {
@@ -189,17 +190,14 @@ pub fn text(ui: &mut egui::Ui, doc: &TextDoc, p: Palette) {
         if doc.body.len() > MAX_BLOCKS {
             ui.add_space(8.0);
             ui.label(
-                egui::RichText::new(format!(
-                    "The preview stops here. The converted file has all {} paragraphs.",
-                    doc.body.len()
-                ))
+                egui::RichText::new(fill(t.preview_stops, &[("n", &doc.body.len().to_string())]))
                 .font(theme::small())
                 .color(p.muted),
             );
         }
         if !doc.notes.is_empty() {
             ui.add_space(12.0);
-            theme::section_label(ui, "Notes", p);
+            theme::section_label(ui, t.notes, p);
             for (i, note) in doc.notes.iter().enumerate() {
                 for (j, para) in crate::write::flatten_paras(&note.blocks).iter().enumerate() {
                     let mut para = para.clone();
@@ -222,7 +220,7 @@ fn column_px(sheet: &Sheet, col: usize) -> f32 {
 
 /// Draws one sheet of a workbook as a grid. Returns a new sheet index when
 /// a sheet tab is clicked.
-pub fn sheets(ui: &mut egui::Ui, book: &Workbook, current: usize, p: Palette) -> Option<usize> {
+pub fn sheets(ui: &mut egui::Ui, book: &Workbook, current: usize, p: Palette, t: &Strings) -> Option<usize> {
     let mut chosen = None;
     let current = current.min(book.sheets.len().saturating_sub(1));
     if book.sheets.len() > 1 {
@@ -241,7 +239,7 @@ pub fn sheets(ui: &mut egui::Ui, book: &Workbook, current: usize, p: Palette) ->
     let Some(sheet) = book.sheets.get(current) else { return chosen };
     let (rows, cols) = sheet.extent();
     if rows == 0 {
-        ui.label(egui::RichText::new("This sheet is empty.").color(p.muted));
+        ui.label(egui::RichText::new(t.sheet_empty).color(p.muted));
         return chosen;
     }
     let cols = (cols as usize).max(1);

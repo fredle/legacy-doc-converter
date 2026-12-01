@@ -18,6 +18,7 @@ mod preview;
 mod scenes;
 mod write;
 mod feedback;
+mod i18n;
 mod settings;
 mod shots;
 mod theme;
