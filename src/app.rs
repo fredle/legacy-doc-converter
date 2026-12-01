@@ -231,7 +231,7 @@ impl App {
         let (tx, rx) = channel();
         let settings = crate::settings::load();
         // Store screenshots are in English; otherwise follow the saved choice, then Windows.
-        let lang = if shots.is_some() { Lang::En } else { settings.language.unwrap_or_else(Lang::system) };
+        let lang = if shots.is_some() { crate::shots::lang_from_args(args).unwrap_or(Lang::En) } else { settings.language.unwrap_or_else(Lang::system) };
         theme::install_fonts(ctx, &[lang, Lang::system()]);
         let licensed = crate::license::verify(&settings.license_key).is_some();
         let mut app = Self {
@@ -768,17 +768,19 @@ impl App {
                     if !self.rows.is_empty() && !busy && theme::link(ui, t.clear, p).clicked() {
                         actions.push(Action::Clear);
                     }
-                    ui.add_space(4.0);
-                    if theme::icon_label_button(ui, Icon::Folder, t.add_folder, p).clicked() {
-                        actions.push(Action::AddFolder);
-                    }
-                    if theme::icon_label_button(ui, Icon::Plus, t.add_files, p)
-                        .on_hover_text("Ctrl+O")
-                        .clicked()
-                    {
-                        actions.push(Action::AddFiles);
-                    }
                 });
+            });
+            // Own row: in a long language the two buttons do not fit beside the label.
+            ui.horizontal_wrapped(|ui| {
+                if theme::icon_label_button(ui, Icon::Plus, t.add_files, p)
+                    .on_hover_text("Ctrl+O")
+                    .clicked()
+                {
+                    actions.push(Action::AddFiles);
+                }
+                if theme::icon_label_button(ui, Icon::Folder, t.add_folder, p).clicked() {
+                    actions.push(Action::AddFolder);
+                }
             });
             ui.add_space(4.0);
             if self.rows.is_empty() {
@@ -1094,13 +1096,25 @@ impl App {
                     let (icon, color) = if summary.failed == 0 { (Icon::Check, p.success) } else { (Icon::Warning, p.warn) };
                     let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
                     theme::paint_icon(ui.painter(), r.center(), icon, color);
-                    ui.label(egui::RichText::new(summary_line(summary.converted, summary.failed, t)).color(p.text));
-                    if let Some(folder) = &summary.folder
-                        && summary.converted > 0
-                        && theme::link(ui, t.open_folder, p).clicked()
-                    {
-                        actions.push(Action::OpenFolder(folder.clone()));
-                    }
+                    // Wrapped, with the link beneath, so a long translation
+                    // never runs under the button.
+                    ui.vertical(|ui| {
+                        ui.set_width((status_w - 26.0).max(80.0));
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if let Some(folder) = &summary.folder
+                                && summary.converted > 0
+                                && theme::link(ui, t.open_folder, p).clicked()
+                            {
+                                actions.push(Action::OpenFolder(folder.clone()));
+                            }
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                let text = summary_line(summary.converted, summary.failed, t);
+                                ui.add(egui::Label::new(egui::RichText::new(&text).color(p.text)).truncate())
+                                    .on_hover_text(text);
+                            });
+                        });
+                    });
                 }
             });
             if self.run.is_some() {
