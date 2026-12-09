@@ -15,6 +15,7 @@ mod events;
 mod license;
 mod model;
 mod preview;
+mod rate;
 mod scenes;
 mod write;
 mod feedback;

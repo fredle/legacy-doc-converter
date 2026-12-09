@@ -1,6 +1,6 @@
 [package]
 name = "legacy_doc_converter"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Convert old WordPerfect, Works, Lotus 1-2-3 and Quattro Pro files to formats that open today."
 repository = "https://github.com/fredle/legacy-doc-converter"

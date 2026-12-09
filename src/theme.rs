@@ -482,7 +482,7 @@ pub fn paint_diskette(painter: &egui::Painter, centre: Pos2, size: f32, p: Palet
 }
 
 /// A text-only button for minor actions (Clear, Change, Open folder).
-pub fn link(ui: &mut egui::Ui, text: &str, p: Palette) -> egui::Response {
+pub fn accent_link(ui: &mut egui::Ui, text: &str, p: Palette) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(text.to_owned(), body(), p.accent_text);
     let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(0.0, 4.0), Sense::click());
     let color = if !ui.is_enabled() {
@@ -655,4 +655,11 @@ mod tests {
             }
         }
     }
+}
+
+/// A text link in a given font, in the hyperlink colour (used by src/rate.rs).
+pub fn link(ui: &mut egui::Ui, text: &str, font: FontId) -> egui::Response {
+    let text = egui::RichText::new(text).font(font).color(ui.visuals().hyperlink_color);
+    ui.add(egui::Label::new(text).sense(Sense::click()))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }

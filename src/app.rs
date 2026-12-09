@@ -23,6 +23,8 @@ const WIDTH: f32 = 1060.0;
 const HEIGHT: f32 = 660.0;
 /// How many scenes screenshot mode captures (see `show_scene`).
 const SHOT_SCENES: usize = 4;
+/// The app's Microsoft Store ID, for the "Rate it on the Store" line (src/rate.rs).
+const STORE_ID: &str = "XP9KJP95ZX2ZKZ";
 const ROW_HEIGHT: f32 = 52.0;
 
 /// The app's own icon for the title bar and taskbar, drawn by
@@ -206,6 +208,8 @@ pub struct App {
     version: String,
     shots: Option<Shots>,
     feedback: crate::feedback::Feedback,
+    /// The "Rate it on the Store" line (src/rate.rs).
+    rate: crate::rate::RatePrompt,
     rows: Vec<Row>,
     selected: Option<u64>,
     next_id: u64,
@@ -239,6 +243,7 @@ impl App {
             version: crate::update::current_version(),
             shots,
             feedback: { let mut f = crate::feedback::Feedback::default(); f.set_texts(lang.feedback_texts()); f },
+            rate: Default::default(),
             rows: Vec::new(),
             selected: None,
             next_id: 1,
@@ -427,6 +432,14 @@ impl App {
             folder = Some(dir);
         }
         self.summary = Some(Summary { converted, failed, folder });
+        // A clean run is a good moment for the Store line; any failure hides it.
+        if failed == 0 && converted > 0 && !cancelled {
+            if self.rate.good_moment(&mut self.settings.rate, &self.version, STORE_ID) {
+                self.save();
+            }
+        } else if failed > 0 {
+            self.rate.bad_moment();
+        }
     }
 
     fn start_run(&mut self, ctx: &egui::Context) {
@@ -765,7 +778,7 @@ impl App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let busy = self.run.is_some();
-                    if !self.rows.is_empty() && !busy && theme::link(ui, t.clear, p).clicked() {
+                    if !self.rows.is_empty() && !busy && theme::accent_link(ui, t.clear, p).clicked() {
                         actions.push(Action::Clear);
                     }
                 });
@@ -1043,7 +1056,7 @@ impl App {
                             }
                         }
                     });
-                    if current == 1 && theme::link(ui, t.change_folder, p).clicked() {
+                    if current == 1 && theme::accent_link(ui, t.change_folder, p).clicked() {
                         actions.push(Action::ChooseFolder);
                     }
                 });
@@ -1067,7 +1080,7 @@ impl App {
                         .font(theme::small())
                         .color(p.muted),
                     );
-                    if theme::link(ui, t.unlock, p).clicked() {
+                    if theme::accent_link(ui, t.unlock, p).clicked() {
                         self.show_unlock = true;
                     }
                 });
@@ -1104,7 +1117,7 @@ impl App {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if let Some(folder) = &summary.folder
                                 && summary.converted > 0
-                                && theme::link(ui, t.open_folder, p).clicked()
+                                && theme::accent_link(ui, t.open_folder, p).clicked()
                             {
                                 actions.push(Action::OpenFolder(folder.clone()));
                             }
@@ -1133,6 +1146,10 @@ impl App {
                 }
             }
         });
+        let busy = self.run.is_some();
+        if self.rate.show(ui, &mut self.settings.rate, STORE_ID, Some(self.lang.code()), busy) {
+            self.save();
+        }
     }
 
     fn unlock_window(&mut self, ctx: &egui::Context, p: Palette) {
@@ -1155,7 +1172,7 @@ impl App {
                         self.show_unlock = false;
                         self.save();
                     }
-                    if theme::link(ui, t.buy_key, p).clicked() {
+                    if theme::accent_link(ui, t.buy_key, p).clicked() {
                         let _ = std::process::Command::new("explorer").arg(crate::license::BUY_URL).spawn();
                     }
                 });
